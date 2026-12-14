@@ -34,10 +34,10 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "vite build",
+    "bundle:gui": "vite build",
     "watch": "vite build --watch",
     "typecheck": "tsc --noEmit",
-    "release:check": "npm run typecheck && npm run build"
+    "release:check": "npm run typecheck && npm run bundle:gui"
   },
   "dependencies": {
     "@opencode/plugin": "^2.5.1",

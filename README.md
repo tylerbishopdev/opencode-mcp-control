@@ -69,7 +69,7 @@ git clone https://github.com/tylerbishopdev/opencode-mcp-control.git
 cd opencode-mcp-control
 npm install
 npm run typecheck
-npm run build
+npm run bundle:gui
 ```
 
 For live GUI development against a local OpenCode Desktop instance, point `~/.config/opencode/opencode.jsonc` `"plugins"` to your local clone path and run:
