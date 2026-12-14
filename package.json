@@ -37,7 +37,7 @@
     "build": "vite build",
     "watch": "vite build --watch",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run typecheck && npm run build"
+    "release:check": "npm run typecheck && npm run build"
   },
   "dependencies": {
     "@opencode/plugin": "^2.5.1",
