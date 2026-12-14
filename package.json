@@ -1,0 +1,54 @@
+{
+  "name": "opencode-mcp-control",
+  "version": "1.0.0",
+  "description": "Hierarchical MCP server manager, per-project & per-chat toggle, and live connection monitor for OpenCode Desktop",
+  "license": "MIT",
+  "author": "Tyler Bishop",
+  "homepage": "https://github.com/tylerbishopdev/opencode-mcp-control#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tylerbishopdev/opencode-mcp-control.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tylerbishopdev/opencode-mcp-control/issues"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "mcp",
+    "model-context-protocol",
+    "desktop",
+    "solid-js"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./rpc": "./src/rpc.ts",
+    "./gui-experimental": "./dist/gui-experimental.cjs"
+  },
+  "files": [
+    "src",
+    "dist",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "vite build",
+    "watch": "vite build --watch",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck && npm run build"
+  },
+  "dependencies": {
+    "@opencode/plugin": "^2.5.1",
+    "jsonc-parser": "^3.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "electron": "^35.0.0",
+    "solid-js": "^1.9.5",
+    "typescript": "^5.8.2",
+    "vite": "^7.0.0",
+    "vite-plugin-solid": "^2.11.0"
+  }
+}

@@ -1,0 +1,10 @@
+node_modules/
+.DS_Store
+*.log
+*.tsbuildinfo
+
+# Keep dist/gui-experimental.cjs committed so OpenCode can install directly
+# from GitHub (`opencode plugin add github:tylerbishopdev/opencode-mcp-control`)
+# without requiring a build step on target machines.
+!dist/
+!dist/gui-experimental.cjs
