@@ -1118,3 +1118,12 @@
   background: var(--v2-overlay-simple-overlay-hover, rgba(255, 255, 255, 0.08));
   border-color: var(--v2-border-border-strong, rgba(255, 255, 255, 0.24));
 }
+
+/* ---------- Sidebar Footer TitlebarItem Pills (Horizontal Layout) ---------- */
+
+[data-slot="vertical-tabs-footer"] {
+  flex-direction: row !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
