@@ -20,14 +20,28 @@ import { DraftMcpBar, type ProjectChoice } from "./draft-bar"
 import { McpControlPanel } from "./panel"
 import { openServerDialog } from "./server-dialog"
 import { McpControlSettings } from "./settings"
-import { createMcpController, summarizeServers } from "./state"
+import { createMcpController, sortServersByPriority, summarizeServers } from "./state"
 import css from "./styles.css?inline"
 
-function formatProjectName(directory: string, name?: string): string {
+function formatProjectName(directory: string, name?: string, includeParent = false): string {
   if (name && name.trim()) return name.trim()
   const parts = directory.split("/").filter(Boolean)
-  if (parts.length >= 2) return `${parts[parts.length - 2]}/${parts[parts.length - 1]}`
-  return parts[0] || directory
+  if (includeParent && parts.length >= 2) {
+    return `${parts[parts.length - 2]}/${parts[parts.length - 1]}`
+  }
+  return parts[parts.length - 1] || directory
+}
+
+function extractRouteDirectory(routePath: string): string | undefined {
+  const qIdx = routePath.indexOf("?")
+  if (qIdx < 0) return undefined
+  try {
+    const params = new URLSearchParams(routePath.slice(qIdx + 1))
+    const dir = params.get("directory") ?? params.get("dir") ?? params.get("cwd")
+    return dir && dir.startsWith("/") ? dir : undefined
+  } catch {
+    return undefined
+  }
 }
 
 export const setup: Plugin.Setup<typeof definition> = (ctx) => {
@@ -47,15 +61,25 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
     const sorted = [...list].sort(
       (a, b) => (b.time?.active ?? b.time?.updated ?? 0) - (a.time?.active ?? a.time?.updated ?? 0),
     )
-    const choices: ProjectChoice[] = []
+    const uniqueProjects: Array<{ directory: string; name?: string }> = []
     const seen = new Set<string>()
+    const baseNameCounts = new Map<string, number>()
     for (const proj of sorted) {
       const dir = proj.canonical
       if (!dir || seen.has(dir)) continue
       seen.add(dir)
-      choices.push({ directory: dir, label: formatProjectName(dir, proj.name) })
+      const short = formatProjectName(dir, proj.name, false)
+      baseNameCounts.set(short, (baseNameCounts.get(short) ?? 0) + 1)
+      uniqueProjects.push({ directory: dir, name: proj.name })
     }
-    return choices
+    return uniqueProjects.map(({ directory, name }) => {
+      const short = formatProjectName(directory, name, false)
+      const needsDisambiguation = (baseNameCounts.get(short) ?? 0) > 1
+      return {
+        directory,
+        label: formatProjectName(directory, name, needsDisambiguation),
+      }
+    })
   })
 
   // Remember the last active session directory so opening a New Chat from it inherits its project immediately
@@ -72,6 +96,8 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
     if (session) return session.directory
     const explicit = selectedDraftDir()
     if (explicit) return explicit
+    const fromRoute = extractRouteDirectory(ctx.router.path())
+    if (fromRoute) return fromRoute
     const mostRecent = projects()[0]?.directory
     if (mostRecent) return mostRecent
     return ctx.servers.get("sidecar")?.data.location.default()?.directory ?? controller.defaultDirectory()
@@ -302,7 +328,7 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
     show: (input) => {
       if (!ctx.stores.prefs.value.showComposerPill) return undefined
       const snap = controller.snapshot(input.session.directory)
-      const servers = snap?.servers ?? []
+      const servers = sortServersByPriority(snap?.servers ?? [])
       const stats = summarizeServers(servers)
 
       const tone =

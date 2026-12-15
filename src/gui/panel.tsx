@@ -3,7 +3,7 @@ import { usePlugin } from "@opencode/plugin/gui"
 import type { CatalogServerDto, ServerItemDto } from "../rpc"
 import type { definition } from "./definition"
 import { openServerDialog } from "./server-dialog"
-import { summarizeServers, type McpController } from "./state"
+import { sortServersByPriority, summarizeServers, type McpController } from "./state"
 
 type PanelTabKey = "project" | "active" | "catalog" | "presets"
 
@@ -57,7 +57,7 @@ export function McpControlPanel(props: {
 
   const filteredServers = createMemo(() => {
     const q = query().trim().toLowerCase()
-    const list = snap()?.servers ?? []
+    const list = sortServersByPriority(snap()?.servers ?? [])
     return list.filter((item) => {
       if (activeTab() === "active" && item.status !== "connected") return false
       if (!q) return true
@@ -467,21 +467,24 @@ export function McpControlPanel(props: {
             class={`mcpc-tab ${activeTab() === "project" ? "mcpc-tab--active" : ""}`}
             onClick={() => setActiveTab("project")}
           >
-            {ctx.t("panel.tab.project")} ({summary().total})
+            <span>{ctx.t("panel.tab.project")}</span>
+            <span class="mcpc-tab-count">{summary().total}</span>
           </button>
           <button
             type="button"
             class={`mcpc-tab ${activeTab() === "active" ? "mcpc-tab--active" : ""}`}
             onClick={() => setActiveTab("active")}
           >
-            {ctx.t("panel.tab.active")} ({summary().connected})
+            <span>{ctx.t("panel.tab.active")}</span>
+            <span class="mcpc-tab-count">{summary().connected}</span>
           </button>
           <button
             type="button"
             class={`mcpc-tab ${activeTab() === "catalog" ? "mcpc-tab--active" : ""}`}
             onClick={() => setActiveTab("catalog")}
           >
-            {ctx.t("panel.tab.catalog")} ({snap()?.catalog.length ?? 0})
+            <span>{ctx.t("panel.tab.catalog")}</span>
+            <span class="mcpc-tab-count">{snap()?.catalog.length ?? 0}</span>
           </button>
           <button
             type="button"

@@ -424,3 +424,26 @@ export function summarizeServers(servers: readonly ServerItemDto[]) {
     mutedInChat,
   }
 }
+
+export function serverStatusRank(server: ServerItemDto): number {
+  switch (server.status) {
+    case "failed":
+      return 0
+    case "needs_auth":
+      return 1
+    case "pending":
+      return 2
+    case "connected":
+      return server.source === "console" ? 4 : 3
+    default:
+      return 5
+  }
+}
+
+export function sortServersByPriority(servers: readonly ServerItemDto[]): ServerItemDto[] {
+  return [...servers].sort((a, b) => {
+    const rankDiff = serverStatusRank(a) - serverStatusRank(b)
+    if (rankDiff !== 0) return rankDiff
+    return (a.title || a.name).localeCompare(b.title || b.name)
+  })
+}
