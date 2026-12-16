@@ -250,6 +250,26 @@ export function describeServerTarget(config: McpServerConfigDto | undefined): st
   return config.command.join(" ")
 }
 
+function expandHome(value: string, home: string): string {
+  if (value === "~") return home
+  if (value.startsWith("~/")) return path.join(home, value.slice(2))
+  return value.replaceAll("{home}", home)
+}
+
+/**
+ * Resolves `~` and `{home}` in catalog commands and cwd against the machine running
+ * this server, so one shared mcp-catalog.json works on every OpenCode host.
+ */
+export function resolvePortablePaths(config: McpServerConfigDto): McpServerConfigDto {
+  if (config.type !== "local") return config
+  const home = os.homedir()
+  return {
+    ...config,
+    command: config.command.map((part) => expandHome(part, home)),
+    ...(config.cwd ? { cwd: expandHome(config.cwd, home) } : {}),
+  }
+}
+
 export function normalizeServerName(name: string): string {
   return name.replace(/[^a-zA-Z0-9_-]/g, "_")
 }

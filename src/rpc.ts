@@ -74,7 +74,20 @@ export interface PresetDto {
   servers: string[]
 }
 
+export interface HostInfoDto {
+  hostname: string
+  home: string
+  platform: string
+}
+
 export interface SnapshotOutput {
+  /** Desktop host key of the OpenCode server this snapshot came from (stamped client-side). */
+  server?: string
+  /** Machine that evaluated the snapshot. Absent when the plugin is not installed on that server. */
+  host?: HostInfoDto
+  /** True when the target server lacks this plugin's server part: live status only, no config edits. */
+  readOnly?: boolean
+  readOnlyReason?: string
   directory: string
   globalConfigPath: string
   projectConfigPath: string

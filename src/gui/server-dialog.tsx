@@ -5,6 +5,8 @@ import type { McpController, McpSetupCtx } from "./state"
 export interface ServerDialogOptions {
   ctx: McpSetupCtx
   controller: McpController
+  /** Target OpenCode server host key; defaults to the controller's active server. */
+  server?: string
   directory?: string
   defaultScope: "project" | "global" | "catalog"
   initial?: {
@@ -39,6 +41,7 @@ function formatKeyValueLines(map?: Record<string, string>): string {
 
 export function openServerDialog(opts: ServerDialogOptions): void {
   const { ctx, controller, directory, defaultScope, initial } = opts
+  const server = opts.server ?? controller.activeServer()
   const ui = ctx.ui
 
   ctx.dialogs.open((dialog) => {
@@ -125,6 +128,7 @@ export function openServerDialog(opts: ServerDialogOptions): void {
       try {
         if (scope() === "catalog") {
           await controller.upsertCatalogServer({
+            server,
             name: serverName,
             description: description().trim(),
             tags,
@@ -132,6 +136,7 @@ export function openServerDialog(opts: ServerDialogOptions): void {
           })
         } else {
           await controller.upsertConfigServer({
+            server,
             directory,
             scope: scope() as "project" | "global",
             name: serverName,
@@ -158,7 +163,7 @@ export function openServerDialog(opts: ServerDialogOptions): void {
     return (
       <ui.Dialog
         title={initial ? ctx.t("dialog.editTitle") : ctx.t("dialog.addTitle")}
-        description="Use {env:VAR_NAME} for API keys or secrets instead of plaintext values."
+        description={`Writes to config on ${controller.serverLabel(server)}. Use {env:VAR_NAME} for secrets and ~/ for home paths so entries work on every machine.`}
         size="normal"
         footer={
           <div class="mcpc-dialog-footer">

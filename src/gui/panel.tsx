@@ -29,6 +29,7 @@ function statusLabel(status: ServerItemDto["status"]): string {
 }
 
 export function McpControlPanel(props: {
+  readonly server: string
   readonly directory: string
   readonly sessionID?: string
   readonly controller: McpController
@@ -41,10 +42,17 @@ export function McpControlPanel(props: {
   const [query, setQuery] = createSignal("")
   const [showHierarchy, setShowHierarchy] = createSignal(false)
 
+  const server = () => props.server
   const directory = () => props.directory
   const sessionID = () => props.sessionID
-  const snap = () => props.controller.snapshot(directory())
-  const persistMode = () => ctx.stores.prefs.value.persistByDefault
+  const snap = () => props.controller.snapshot(directory(), server())
+  const readOnly = () => snap()?.readOnly === true
+  const persistMode = () => ctx.stores.prefs.value.persistByDefault && !readOnly()
+  const machineLabel = () => {
+    const label = props.controller.serverLabel(server())
+    const host = snap()?.host?.hostname
+    return host && !label.toLowerCase().includes(host.toLowerCase().split(".")[0]) ? `${label} (${host})` : label
+  }
 
   const setPersistMode = (persist: boolean) => {
     ctx.stores.prefs.update((draft) => {
@@ -82,22 +90,30 @@ export function McpControlPanel(props: {
   })
 
   const revealPath = async (filePath: string) => {
-    if (ctx.desktop && (await ctx.desktop.reveal(filePath))) return
+    // Paths on a remote server don't exist on this Mac: copy instead of revealing.
+    if (!props.controller.isRemote(server()) && ctx.desktop && (await ctx.desktop.reveal(filePath))) return
     await ctx.system.copy(filePath)
     ctx.toast.show({ variant: "default", title: "Copied path", description: filePath })
   }
 
   const renderServerCard = (item: ServerItemDto) => {
     const isConnected = () => item.status === "connected"
-    const isBusy = () => props.controller.busyServer(item.name)
-    const currentSessionId = () => sessionID()
+    const isBusy = () => props.controller.busyServer(item.name, server())
+    const currentSessionId = () => (readOnly() ? undefined : sessionID())
 
-    const menuItems = () => [
+    const menuItems = () => readOnly() ? [
+      {
+        label: "Copy Server Name",
+        icon: "copy" as const,
+        onSelect: () => void ctx.system.copy(item.name),
+      },
+    ] : [
       {
         label: "Persist Enabled in Project opencode.jsonc",
         icon: "check" as const,
         onSelect: () =>
           void props.controller.toggleServer({
+            server: server(),
             directory: directory(),
             name: item.name,
             enabled: true,
@@ -111,6 +127,7 @@ export function McpControlPanel(props: {
         icon: "minus" as const,
         onSelect: () =>
           void props.controller.toggleServer({
+            server: server(),
             directory: directory(),
             name: item.name,
             enabled: false,
@@ -128,6 +145,7 @@ export function McpControlPanel(props: {
               icon: (item.chatMuted ? "eye" : "outline-eye-slash") as "eye" | "outline-eye-slash",
               onSelect: () =>
                 void props.controller.toggleChatMute({
+                  server: server(),
                   directory: directory(),
                   sessionID: currentSessionId()!,
                   name: item.name,
@@ -153,6 +171,7 @@ export function McpControlPanel(props: {
               icon: "trash" as const,
               onSelect: () =>
                 void props.controller.removeConfigServer({
+                  server: server(),
                   directory: directory(),
                   scope: "project",
                   name: item.name,
@@ -215,6 +234,7 @@ export function McpControlPanel(props: {
                   disabled={isBusy()}
                   onClick={() =>
                     void props.controller.toggleChatMute({
+                      server: server(),
                       directory: directory(),
                       sessionID: currentSessionId()!,
                       name: item.name,
@@ -233,6 +253,7 @@ export function McpControlPanel(props: {
                 disabled={item.source === "console"}
                 onChange={(checked) =>
                   void props.controller.toggleServer({
+                    server: server(),
                     directory: directory(),
                     name: item.name,
                     enabled: checked,
@@ -281,7 +302,7 @@ export function McpControlPanel(props: {
   }
 
   const renderCatalogCard = (entry: CatalogServerDto) => {
-    const isBusy = () => props.controller.busyServer(entry.name)
+    const isBusy = () => props.controller.busyServer(entry.name, server())
     return (
       <div class="mcpc-card">
         <div class="mcpc-card-top">
@@ -310,6 +331,7 @@ export function McpControlPanel(props: {
             busy={isBusy()}
             onClick={() =>
               void props.controller.attachCatalogServer({
+                server: server(),
                 directory: directory(),
                 entry,
                 persist: persistMode(),
@@ -328,6 +350,7 @@ export function McpControlPanel(props: {
               disabled={isBusy()}
               onClick={() =>
                 void props.controller.attachCatalogServer({
+                  server: server(),
                   directory: directory(),
                   entry,
                   persist: true,
@@ -353,8 +376,8 @@ export function McpControlPanel(props: {
               <ui.Icon name="mcp" size="small" />
               <span>{ctx.t("panel.title")}</span>
             </div>
-            <div class="mcpc-header-path" title={directory()}>
-              {shortenPath(directory())}
+            <div class="mcpc-header-path" title={`${machineLabel()} · ${directory()}`}>
+              <span class="mcpc-scope-tag">{machineLabel()}</span> {shortenPath(directory())}
             </div>
           </div>
 
@@ -369,6 +392,7 @@ export function McpControlPanel(props: {
                   openServerDialog({
                     ctx,
                     controller: props.controller,
+                    server: server(),
                     directory: directory(),
                     defaultScope: "project",
                   })
@@ -392,7 +416,7 @@ export function McpControlPanel(props: {
                 variant="ghost"
                 size="small"
                 busy={props.controller.loading()}
-                onClick={() => void props.controller.refresh(directory(), sessionID())}
+                onClick={() => void props.controller.refresh(directory(), sessionID(), server())}
               />
             </ui.Tooltip>
             <ui.Tooltip value={ctx.t("panel.settings")}>
@@ -538,6 +562,12 @@ export function McpControlPanel(props: {
           {(errMsg) => <div class="mcpc-card-error">{errMsg()}</div>}
         </Show>
 
+        <Show when={readOnly()}>
+          <div class="mcpc-card-desc">
+            Live status only on <strong>{machineLabel()}</strong>. {snap()?.readOnlyReason}
+          </div>
+        </Show>
+
         <Show
           when={snap()}
           fallback={
@@ -606,6 +636,7 @@ export function McpControlPanel(props: {
                       icon="bolt"
                       onClick={() =>
                         void props.controller.applyPreset({
+                          server: server(),
                           directory: directory(),
                           servers: preset.servers,
                           persist: true,
@@ -621,6 +652,7 @@ export function McpControlPanel(props: {
                       icon="folder"
                       onClick={() =>
                         void props.controller.applyPreset({
+                          server: server(),
                           directory: directory(),
                           servers: preset.servers,
                           persist: true,

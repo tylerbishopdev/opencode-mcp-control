@@ -6,6 +6,9 @@ import type { definition } from "./definition"
 import { sortServersByPriority, summarizeServers, type McpController } from "./state"
 
 export interface ProjectChoice {
+  readonly server: string
+  /** Set only when projects from more than one OpenCode server are listed. */
+  readonly serverLabel?: string
   readonly directory: string
   readonly label: string
 }
@@ -168,9 +171,10 @@ function CheckIcon() {
 }
 
 export function DraftMcpBar(props: {
+  readonly server: string
   readonly directory: string | undefined
   readonly projects: readonly ProjectChoice[]
-  readonly onSelectDirectory: (directory: string) => void
+  readonly onSelectDirectory: (directory: string, server: string) => void
   readonly onOpenDialog: (directory: string) => void
   readonly controller: McpController
 }) {
@@ -189,7 +193,8 @@ export function DraftMcpBar(props: {
   const [activeAnchorEl, setActiveAnchorEl] = createSignal<HTMLElement | undefined>(undefined)
   const [searchQuery, setSearchQuery] = createSignal("")
 
-  const snap = () => (props.directory ? props.controller.snapshot(props.directory) : undefined)
+  const snap = () =>
+    props.directory ? props.controller.snapshot(props.directory, props.server) : undefined
   const sortedServers = createMemo(() => sortServersByPriority(snap()?.servers ?? []))
   const activeServers = createMemo(() =>
     sortedServers().filter((s) => s.status !== "disabled"),
@@ -198,7 +203,7 @@ export function DraftMcpBar(props: {
     sortedServers().filter((s) => s.status === "disabled"),
   )
   const stats = createMemo(() => summarizeServers(sortedServers()))
-  const persistMode = () => ctx.stores.prefs.value.persistByDefault
+  const persistMode = () => ctx.stores.prefs.value.persistByDefault && !snap()?.readOnly
 
   const setPersistMode = (persist: boolean) => {
     ctx.stores.prefs.update((draft) => {
@@ -207,21 +212,26 @@ export function DraftMcpBar(props: {
     })
   }
 
-  const projectOptions = createMemo(() => {
-    const map = new Map<string, string>()
-    for (const p of props.projects) {
-      map.set(p.directory, p.label)
+  const projectOptions = createMemo<ProjectChoice[]>(() => {
+    const list = [...props.projects]
+    const dir = props.directory
+    if (dir && !list.some((p) => p.server === props.server && p.directory === dir)) {
+      list.unshift({ server: props.server, directory: dir, label: formatDirBasename(dir) })
     }
-    if (props.directory && !map.has(props.directory)) {
-      map.set(props.directory, formatDirBasename(props.directory))
-    }
-    return [...map.entries()].map(([directory, label]) => ({ directory, label }))
+    return list
   })
+
+  const isCurrent = (opt: ProjectChoice) =>
+    opt.server === props.server && opt.directory === props.directory
+
+  const currentProject = createMemo(() => projectOptions().find(isCurrent))
 
   const currentProjectLabel = createMemo(() => {
     const dir = props.directory
     if (!dir) return ""
-    return projectOptions().find((p) => p.directory === dir)?.label ?? formatDirBasename(dir)
+    const cur = currentProject()
+    const label = cur?.label ?? formatDirBasename(dir)
+    return cur?.serverLabel ? `${label} · ${cur.serverLabel}` : label
   })
 
   // Priority+ dynamic calculation: show only active/alert chips that cleanly fit
@@ -361,6 +371,7 @@ export function DraftMcpBar(props: {
       return
     }
     void props.controller.toggleServer({
+      server: props.server,
       directory: dir,
       name: server.name,
       enabled: server.status !== "connected",
@@ -373,7 +384,7 @@ export function DraftMcpBar(props: {
   const renderActiveChip = (server: ServerItemDto, dir: string) => {
     const isConnected = () => server.status === "connected"
     const isConsole = () => server.source === "console"
-    const isBusy = () => props.controller.busyServer(server.name)
+    const isBusy = () => props.controller.busyServer(server.name, props.server)
 
     const tooltip = () => {
       if (isConsole()) {
@@ -412,7 +423,7 @@ export function DraftMcpBar(props: {
     const isConnected = () => server.status === "connected"
     const isPending = () => server.status === "pending"
     const isConsole = () => server.source === "console"
-    const isBusy = () => props.controller.busyServer(server.name)
+    const isBusy = () => props.controller.busyServer(server.name, props.server)
 
     const subtitle = () => {
       if (server.status === "failed") return server.error || "Connection failed"
@@ -494,7 +505,7 @@ export function DraftMcpBar(props: {
                   ref={projectBtnRef}
                   type="button"
                   class={`mcpc-bar-btn mcpc-project-btn${openMenu() === "project" ? " mcpc-is-open" : ""}`}
-                  title={`Project scope: ${shortenPath(dir())}`}
+                  title={`Project scope: ${props.controller.serverLabel(props.server)} · ${shortenPath(dir())}`}
                   onClick={() => togglePopover("project", projectBtnRef)}
                 >
                   <FolderIcon />
@@ -597,20 +608,23 @@ export function DraftMcpBar(props: {
                 <div class="mcpc-pop-list">
                   <For each={projectOptions()}>
                     {(opt) => {
-                      const isSelected = () => opt.directory === dir()
+                      const isSelected = () => isCurrent(opt)
                       return (
                         <button
                           type="button"
                           class={`mcpc-pop-row${isSelected() ? " mcpc-pop-row--selected" : ""}`}
                           onClick={() => {
-                            props.onSelectDirectory(opt.directory)
+                            props.onSelectDirectory(opt.directory, opt.server)
                             closeMenu()
                           }}
                         >
                           <FolderIcon />
                           <span class="mcpc-pop-row-info">
                             <span class="mcpc-pop-row-name">{opt.label}</span>
-                            <span class="mcpc-pop-row-sub">{shortenPath(opt.directory)}</span>
+                            <span class="mcpc-pop-row-sub">
+                              {opt.serverLabel ? `${opt.serverLabel} · ` : ""}
+                              {shortenPath(opt.directory)}
+                            </span>
                           </span>
                           <Show when={isSelected()}>
                             <span class="mcpc-pop-check">

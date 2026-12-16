@@ -18,8 +18,14 @@ export function McpControlSettings(props: {
   const snap = () => props.controller.snapshot()
   const prefs = () => ctx.stores.prefs.value
 
+  const machine = () => {
+    const label = props.controller.serverLabel()
+    const host = snap()?.host?.hostname
+    return host ? `${label} (${host})` : label
+  }
+
   const revealPath = async (filePath: string) => {
-    if (ctx.desktop && (await ctx.desktop.reveal(filePath))) return
+    if (!props.controller.isRemote() && ctx.desktop && (await ctx.desktop.reveal(filePath))) return
     await ctx.system.copy(filePath)
     ctx.toast.show({ variant: "default", title: "Copied path", description: filePath })
   }
@@ -27,7 +33,7 @@ export function McpControlSettings(props: {
   return (
     <ui.SettingsLayout
       title={ctx.t("title")}
-      description={ctx.t("description")}
+      description={`${ctx.t("description")} Editing config on ${machine()}; open a chat on another server to manage that machine.${snap()?.readOnly ? ` ${snap()?.readOnlyReason ?? ""}` : ""}`}
       actions={
         <div class="mcpc-inline-actions">
           <ui.Button

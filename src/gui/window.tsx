@@ -20,7 +20,7 @@ import { DraftMcpBar, type ProjectChoice } from "./draft-bar"
 import { McpControlPanel } from "./panel"
 import { openServerDialog } from "./server-dialog"
 import { McpControlSettings } from "./settings"
-import { createMcpController, sortServersByPriority, summarizeServers } from "./state"
+import { createMcpController, SIDECAR, sortServersByPriority, summarizeServers } from "./state"
 import css from "./styles.css?inline"
 
 function formatProjectName(directory: string, name?: string, includeParent = false): string {
@@ -45,62 +45,92 @@ function extractRouteDirectory(routePath: string): string | undefined {
 }
 
 export const setup: Plugin.Setup<typeof definition> = (ctx) => {
-  const controller = createMcpController(ctx)
-  const panelKey = `${ctx.id}:main`
+  // Tracks the server + project selected for new-chat / draft screens
+  const [selectedDraft, setSelectedDraft] = createSignal<
+    { server: string; directory: string } | undefined
+  >(undefined)
 
-  // Tracks the project selected for new-chat / draft screens
-  const [selectedDraftDir, setSelectedDraftDir] = createSignal<string | undefined>(undefined)
+  // The OpenCode server every action targets: the routed session's server (this Mac's
+  // sidecar, DOGEJO, …), else the server picked on the draft bar, else the sidecar.
+  const activeServer = createMemo<string>(() => {
+    const session = ctx.sessions.current()
+    if (session) return session.server.id
+    const draft = selectedDraft()
+    if (draft && ctx.servers.get(draft.server)) return draft.server
+    return SIDECAR
+  })
+
+  const controller = createMcpController(ctx, activeServer)
+  const panelKey = `${ctx.id}:main`
 
   // Inject styles while plugin is active
   ctx.add(Style, css)
 
-  // Reactive list of known OpenCode projects sorted by most recently active
+  // Known projects across EVERY connected OpenCode server, most recently active first
   const projects = createMemo<ProjectChoice[]>(() => {
-    const data = ctx.servers.get("sidecar")?.data
-    const list = data?.project.list() ?? []
-    const sorted = [...list].sort(
-      (a, b) => (b.time?.active ?? b.time?.updated ?? 0) - (a.time?.active ?? a.time?.updated ?? 0),
-    )
-    const uniqueProjects: Array<{ directory: string; name?: string }> = []
-    const seen = new Set<string>()
-    const baseNameCounts = new Map<string, number>()
-    for (const proj of sorted) {
-      const dir = proj.canonical
-      if (!dir || seen.has(dir)) continue
-      seen.add(dir)
-      const short = formatProjectName(dir, proj.name, false)
-      baseNameCounts.set(short, (baseNameCounts.get(short) ?? 0) + 1)
-      uniqueProjects.push({ directory: dir, name: proj.name })
+    type Raw = { server: string; serverLabel: string; directory: string; name?: string; at: number }
+    const raw: Raw[] = []
+    const serverIds = ctx.servers.list()
+    for (const serverId of serverIds.includes(SIDECAR) ? serverIds : [SIDECAR, ...serverIds]) {
+      const ref = ctx.servers.get(serverId)
+      if (!ref) continue
+      const seen = new Set<string>()
+      for (const proj of ref.data?.project.list() ?? []) {
+        const dir = proj.canonical
+        if (!dir || seen.has(dir)) continue
+        seen.add(dir)
+        raw.push({
+          server: serverId,
+          serverLabel: controller.serverLabel(serverId),
+          directory: dir,
+          name: proj.name,
+          at: proj.time?.active ?? proj.time?.updated ?? 0,
+        })
+      }
     }
-    return uniqueProjects.map(({ directory, name }) => {
-      const short = formatProjectName(directory, name, false)
+    raw.sort((a, b) => b.at - a.at)
+    const multiServer = new Set(raw.map((r) => r.server)).size > 1
+    const baseNameCounts = new Map<string, number>()
+    for (const r of raw) {
+      const short = formatProjectName(r.directory, r.name, false)
+      baseNameCounts.set(short, (baseNameCounts.get(short) ?? 0) + 1)
+    }
+    return raw.map((r) => {
+      const short = formatProjectName(r.directory, r.name, false)
       const needsDisambiguation = (baseNameCounts.get(short) ?? 0) > 1
       return {
-        directory,
-        label: formatProjectName(directory, name, needsDisambiguation),
+        server: r.server,
+        serverLabel: multiServer ? r.serverLabel : undefined,
+        directory: r.directory,
+        label: formatProjectName(r.directory, r.name, needsDisambiguation),
       }
     })
   })
 
-  // Remember the last active session directory so opening a New Chat from it inherits its project immediately
+  // Remember the last active session target so opening a New Chat from it inherits its server + project
   createKeyed(
-    () => ctx.sessions.current()?.directory,
-    (dir) => {
-      setSelectedDraftDir(dir)
+    () => {
+      const session = ctx.sessions.current()
+      return session ? `${session.server.id}\n${session.directory}` : undefined
+    },
+    (key) => {
+      const [server, directory] = key.split("\n")
+      setSelectedDraft({ server, directory })
     },
   )
 
-  // Effective project directory across BOTH existing chats and new-chat / draft screens
+  // Effective project directory (on activeServer) across existing chats and new-chat / draft screens
   const activeDirectory = createMemo<string | undefined>(() => {
     const session = ctx.sessions.current()
     if (session) return session.directory
-    const explicit = selectedDraftDir()
-    if (explicit) return explicit
+    const server = activeServer()
+    const draft = selectedDraft()
+    if (draft && draft.server === server) return draft.directory
     const fromRoute = extractRouteDirectory(ctx.router.path())
     if (fromRoute) return fromRoute
-    const mostRecent = projects()[0]?.directory
+    const mostRecent = projects().find((p) => p.server === server)?.directory
     if (mostRecent) return mostRecent
-    return ctx.servers.get("sidecar")?.data.location.default()?.directory ?? controller.defaultDirectory()
+    return ctx.servers.get(server)?.data.location.default()?.directory ?? controller.defaultDirectory()
   })
 
   const isNewChatOrHomeRoute = createMemo(() => {
@@ -118,10 +148,11 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
       ctx.layout.settings(ctx.id)
       return
     }
-    void controller.refresh(targetDir)
+    const targetServer = activeServer()
+    void controller.refresh(targetDir, undefined, targetServer)
     ctx.dialogs.open((dialog) => (
       <ctx.ui.Dialog
-        title={`MCP Control — ${formatProjectName(targetDir)}`}
+        title={`MCP Control — ${formatProjectName(targetDir)} · ${controller.serverLabel(targetServer)}`}
         description="Toggle servers for this project before or during a chat, attach from catalog, or apply a preset."
         size="large"
         footer={
@@ -143,6 +174,7 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
                 openServerDialog({
                   ctx,
                   controller,
+                  server: targetServer,
                   directory: targetDir,
                   defaultScope: "project",
                 })
@@ -158,6 +190,7 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
       >
         <div class="mcpc-dialog-panel">
           <McpControlPanel
+            server={targetServer}
             directory={targetDir}
             controller={controller}
             hideHeader
@@ -178,34 +211,40 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
     ctx.layout.settings(ctx.id)
   })
 
-  // Refresh snapshot whenever active directory or routed session changes
+  // Refresh snapshot whenever the active server, directory, or routed session changes
   createKeyed(
     () => {
       const dir = activeDirectory()
       if (!dir) return undefined
       const sessionID = ctx.sessions.current()?.id ?? ""
-      return `${dir}\n${sessionID}`
+      return `${activeServer()}\n${dir}\n${sessionID}`
     },
     (key) => {
-      const [directory, sessionID] = key.split("\n")
-      void controller.refresh(directory, sessionID || undefined)
+      const [server, directory, sessionID] = key.split("\n")
+      void controller.refresh(directory, sessionID || undefined, server)
     },
   )
 
-  // Subscribe to live server-side RPC change events + sidecar MCP status events
+  // Subscribe to MCP status / config events and this plugin's RPC events on the ACTIVE server,
+  // re-subscribing when the user moves between this Mac and a remote server (e.g. DOGEJO).
   createKeyed(
-    () => ctx.servers.get("sidecar")?.data,
-    (data) => {
+    () => {
+      const ref = ctx.servers.get(activeServer())
+      return ref?.data ? { server: activeServer(), data: ref.data, client: ref.client } : undefined
+    },
+    ({ server, data, client }) => {
+      const refreshActive = () =>
+        controller.refresh(activeDirectory(), ctx.sessions.current()?.id, server)
+
       const offStatus = data.on("mcp.status.changed", () => {
         const dir = activeDirectory()
-        const session = ctx.sessions.current()
-        void controller.refresh(dir, session?.id).then((snap) => {
+        void refreshActive().then((snap) => {
           if (!snap || !ctx.stores.prefs.value.notifyOnFailure) return
           const failed = snap.servers.find((s) => s.status === "failed")
           if (failed) {
             ctx.toast.show({
               variant: "error",
-              title: `MCP server failed: ${failed.name}`,
+              title: `MCP server failed: ${failed.name} · ${controller.serverLabel(server)}`,
               description: failed.error ?? "Open MCP Control for details",
               actions: [
                 {
@@ -223,21 +262,23 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
       })
 
       const offConfig = data.on("config.updated", () => {
-        const dir = activeDirectory()
-        const session = ctx.sessions.current()
-        void controller.refresh(dir, session?.id)
+        void refreshActive()
       })
 
-      const offRpc = ctx.client.rpc(McpControl).events.on("changed", () => {
-        const dir = activeDirectory()
-        const session = ctx.sessions.current()
-        void controller.refresh(dir, session?.id)
-      })
+      // Servers without this plugin have no RPC events; status/config events above still apply.
+      let offRpc: (() => void) | undefined
+      try {
+        offRpc = client.rpc(McpControl).events.on("changed", () => {
+          void refreshActive()
+        })
+      } catch {
+        offRpc = undefined
+      }
 
       onCleanup(() => {
         offStatus()
         offConfig()
-        offRpc()
+        offRpc?.()
       })
     },
   )
@@ -268,6 +309,7 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
     list: (input) => (input.open.includes("main") ? [mainTab] : []),
     render: (props) => (
       <McpControlPanel
+        server={props.session.server.id}
         directory={props.session.directory}
         sessionID={props.session.id}
         controller={controller}
@@ -327,7 +369,8 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
     order: 20,
     show: (input) => {
       if (!ctx.stores.prefs.value.showComposerPill) return undefined
-      const snap = controller.snapshot(input.session.directory)
+      const sessionServer = input.session.server.id
+      const snap = controller.snapshot(input.session.directory, sessionServer)
       const servers = sortServersByPriority(snap?.servers ?? [])
       const stats = summarizeServers(servers)
 
@@ -394,10 +437,11 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
               return
             }
             void controller.toggleServer({
+              server: sessionServer,
               directory: input.session.directory,
               name: server.name,
               enabled: !isConnected,
-              persist: ctx.stores.prefs.value.persistByDefault,
+              persist: ctx.stores.prefs.value.persistByDefault && !snap?.readOnly,
               scope: "project",
               config: server.config,
             })
@@ -422,11 +466,12 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
         },
       ]
 
+      const remote = controller.isRemote(sessionServer)
       return {
         icon: "mcp",
-        label,
+        label: remote ? `${label} · ${controller.serverLabel(sessionServer)}` : label,
         tone,
-        title: ctx.t("pill.title"),
+        title: `${ctx.t("pill.title")} — ${controller.serverLabel(sessionServer)}`,
         rows,
       }
     },
@@ -439,11 +484,12 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
     render: () => (
       <Show when={ctx.stores.prefs.value.showDraftBar && isNewChatOrHomeRoute()}>
         <DraftMcpBar
+          server={activeServer()}
           directory={activeDirectory()}
           projects={projects()}
-          onSelectDirectory={(dir) => {
-            setSelectedDraftDir(dir)
-            void controller.refresh(dir)
+          onSelectDirectory={(dir, server) => {
+            setSelectedDraft({ server, directory: dir })
+            void controller.refresh(dir, undefined, server)
           }}
           onOpenDialog={(dir) => openQuickDialog(dir)}
           controller={controller}
@@ -457,22 +503,24 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
     if (!ctx.stores.prefs.value.showTitlebarItem) return undefined
     const session = ctx.sessions.current()
     const dir = activeDirectory()
-    const snap = controller.snapshot(dir)
+    const server = activeServer()
+    const snap = controller.snapshot(dir, server)
     const stats = summarizeServers(snap?.servers ?? [])
     const panelVisible = !!session && ctx.layout.state(panelKey, session) === "visible"
 
     const count = session ? stats.activeInChat : stats.connected
-    const label =
+    const base =
       stats.failed > 0
         ? `MCP (${stats.failed} err)`
         : count > 0
           ? `MCP (${count})`
           : "MCP"
+    const label = controller.isRemote(server) ? `${base} · ${controller.serverLabel(server)}` : base
 
     return {
       id: "monitor",
       label,
-      title: `MCP Control — ${count} active, ${stats.disabled} disabled`,
+      title: `MCP Control on ${controller.serverLabel(server)} — ${count} active, ${stats.disabled} disabled`,
       icon: "mcp",
       busy: stats.pending > 0,
       pressed: panelVisible,
@@ -531,6 +579,7 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
         openServerDialog({
           ctx,
           controller,
+          server: activeServer(),
           directory: activeDirectory(),
           defaultScope: activeDirectory() ? "project" : "catalog",
         }),
@@ -540,7 +589,9 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
   // 7. Side panel "+" Launcher MenuItem
   ctx.add(MenuItem, (): MenuItem => {
     const session = ctx.sessions.current()
-    const stats = summarizeServers(controller.snapshot(session?.directory)?.servers ?? [])
+    const stats = summarizeServers(
+      controller.snapshot(session?.directory, session?.server.id)?.servers ?? [],
+    )
     return {
       menu: "session.panel",
       id: "open",

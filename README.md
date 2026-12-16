@@ -53,6 +53,22 @@ OpenCode watches config files and hot-reloads plugins automatically — no resta
 
 > **Secrets best practice**: Never store plaintext API keys in `opencode.jsonc` or `mcp-catalog.json`. Use `{env:VAR_NAME}` references for headers and environment variables, or rely on OpenCode's built-in OAuth support for remote servers.
 
+## Multiple OpenCode Servers (this Mac + remote machines)
+
+OpenCode Desktop can show sessions from several servers at once: its own background server (`sidecar`) and any remote server you add (for example a home machine). MCP servers, config files, OAuth sign-ins, and `{env:...}` values all belong to **the machine that runs the session**, so MCP Control always targets the routed session's server:
+
+- Every panel, composer pill, titlebar item, and toggle uses that session's server client, not the desktop's sidecar. Remote targets show a machine badge (`MCP (3) · DOGEJO`).
+- On New Chat / Home, the project picker lists projects from every connected server and labels them by machine. Picking one moves the draft bar to that server.
+- Snapshots are keyed by `server + directory`, so identical paths on two machines (e.g. `/Users/you/...`) never mix.
+- If a server doesn't run this plugin's server part, the panel falls back to **live status and runtime connect/disconnect** through core APIs and marks the target read-only. Add the plugin to that machine's global `opencode.jsonc` to edit its config and catalog.
+
+Recommended setup for more than one machine:
+
+1. Install the plugin in the **global** `opencode.jsonc` on every machine (same `github:...#main` ref).
+2. Keep one `mcp-catalog.json` and sync it across machines (dotfiles repo, iCloud, or similar). Write home paths as `~/...` or `{home}/...`. The server resolves them on the machine that applies the entry.
+3. Keep secrets as `{env:VAR}` and provide those variables on each machine. OAuth sign-ins are per machine and per server name, so run `/mcps` in a session on that machine.
+4. Use the same server names on each machine so presets and muted-in-chat rules apply everywhere.
+
 ## Keyboard Shortcuts & Entry Points
 
 | Action | Shortcut / Location |

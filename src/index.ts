@@ -1,3 +1,4 @@
+import os from "node:os"
 import { Plugin } from "@opencode/plugin"
 import {
   describeServerTarget,
@@ -7,6 +8,7 @@ import {
   normalizeServerName,
   readCatalog,
   removeServerFromJsonc,
+  resolvePortablePaths,
   resolveProjectConfigPath,
   sanitizeServerConfig,
   setServerInJsonc,
@@ -215,10 +217,11 @@ export default Plugin.define({
               type: entry.config.type,
               target: describeServerTarget(entry.config),
               attached: allServerNames.has(name),
-              config: entry.config,
+              config: resolvePortablePaths(entry.config),
             }))
 
           const output: SnapshotOutput = {
+            host: { hostname: os.hostname(), home: os.homedir(), platform: process.platform },
             directory,
             globalConfigPath,
             projectConfigPath,
@@ -290,7 +293,8 @@ export default Plugin.define({
             baseConfig = hierarchy.effectiveServers.get(input.name)?.config
             if (!baseConfig) {
               const catalog = await readCatalog()
-              baseConfig = catalog.servers[input.name]?.config
+              const entry = catalog.servers[input.name]?.config
+              baseConfig = entry ? resolvePortablePaths(entry) : undefined
             }
           }
 
@@ -462,7 +466,7 @@ export default Plugin.define({
               const entry = catalog.servers[name]
               if (!entry) continue
               await setServerInJsonc(configPath, name, {
-                ...entry.config,
+                ...resolvePortablePaths(entry.config),
                 disabled: !input.enable,
               })
               applied.push(name)
